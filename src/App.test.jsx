@@ -66,9 +66,38 @@ describe('commands', () => {
             },
     });
     const r = await runCommand("what's the weather in pretoria", { now, fetchFn });
-    expect(r.text).toMatch(/Pretoria, South Africa it's 24°C with mainly clear/);
+    expect(r.text).toMatch(/Pretoria, South Africa it's 24°C, mainly clear/);
   });
   test('unknown falls through to AI', async () => {
     expect(await runCommand('explain quantum entanglement', { now })).toBeNull();
+  });
+});
+
+describe('wake word and location weather', () => {
+  const now = new Date(2026, 11, 17, 9, 30);
+  const fetchFn = async (url) => ({
+    json: async () =>
+      url.includes('geocoding')
+        ? { results: [{ name: 'Durban', country: 'South Africa', latitude: 1, longitude: 2 }] }
+        : { current: { temperature_2m: 27, weather_code: 0, wind_speed_10m: 5 }, daily: { temperature_2m_min: [20], temperature_2m_max: [30] } },
+  });
+
+  test('"hi Jarvis what is the weather" uses the weather skill with the device location', async () => {
+    const r = await runCommand('hi Jarvis what is the weather', { now, fetchFn, locate: async () => ({ latitude: 1, longitude: 2 }) });
+    expect(r.text).toMatch(/^Where you are, it's 27°C, clear sky/);
+  });
+  test('trailing wake word', async () => {
+    expect((await runCommand("what's the time, Jarvis?", { now })).text).toMatch(/^It's/);
+  });
+  test('greeting plus wake word alone is a greeting', async () => {
+    expect((await runCommand('Hello Jarvis!', { now })).text).toMatch(/Good morning/);
+  });
+  test('home city still wins over location', async () => {
+    const r = await runCommand('weather', { now, fetchFn, defaultCity: 'Durban', locate: async () => { throw new Error('no'); } });
+    expect(r.text).toMatch(/In Durban, South Africa/);
+  });
+  test('asks for a city when location is refused', async () => {
+    const r = await runCommand('weather', { now, fetchFn, locate: async () => { throw new Error('denied'); } });
+    expect(r.text).toMatch(/Which city/);
   });
 });

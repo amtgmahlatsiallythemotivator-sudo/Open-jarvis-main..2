@@ -54,8 +54,11 @@ export const HELP_TEXT =
 function clean(text) {
   return text
     .toLowerCase()
-    .replace(/^(hey |ok |okay )?jarvis[,!.]?\s*/, '')
+    // Drop a leading wake word, with or without a greeting: "hi Jarvis, what's the time?"
+    .replace(/^((hi|hello|hey|ok|okay|yo|howzit)[\s,]+)?jarvis\b[,!.]?\s*/, '')
     .replace(/[?!.]+$/, '')
+    // ...and a trailing one: "what's the time, Jarvis?"
+    .replace(/[\s,]+jarvis$/, '')
     .trim();
 }
 
@@ -83,12 +86,30 @@ const WEATHER_CODES = {
   95: 'thunderstorms', 96: 'thunderstorms with hail', 99: 'thunderstorms with hail',
 };
 
-async function weather(city, fetchFn) {
-  const geo = await fetchFn(
-    `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(city)}`,
-  ).then((r) => r.json());
-  const place = geo.results?.[0];
-  if (!place) return { text: `I couldn't find a place called ${city}.` };
+/** Ask the browser for the device's location (the user is prompted the first time). */
+export function locateDevice() {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new Error('Geolocation unavailable'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      reject,
+      { timeout: 10000, maximumAge: 30 * 60 * 1000 },
+    );
+  });
+}
+
+async function weather(cityOrPlace, fetchFn) {
+  let place = cityOrPlace;
+  if (typeof cityOrPlace === 'string') {
+    const geo = await fetchFn(
+      `https://geocoding-api.open-meteo.com/v1/search?count=1&name=${encodeURIComponent(cityOrPlace)}`,
+    ).then((r) => r.json());
+    place = geo.results?.[0];
+    if (!place) return { text: `I couldn't find a place called ${cityOrPlace}.` };
+  }
   const data = await fetchFn(
     `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}` +
       '&current=temperature_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1',
@@ -97,8 +118,8 @@ async function weather(city, fetchFn) {
   const desc = WEATHER_CODES[c.weather_code] ?? 'mixed conditions';
   return {
     text:
-      `In ${place.name}${place.country ? `, ${place.country}` : ''} it's ${Math.round(c.temperature_2m)}°C ` +
-      `with ${desc}. Today ranges from ${Math.round(data.daily.temperature_2m_min[0])}° ` +
+      `${place.name ? `In ${place.name}${place.country ? `, ${place.country}` : ''}` : 'Where you are,'} it's ${Math.round(c.temperature_2m)}°C, ` +
+      `${desc}. Today ranges from ${Math.round(data.daily.temperature_2m_min[0])}° ` +
       `to ${Math.round(data.daily.temperature_2m_max[0])}°, wind ${Math.round(c.wind_speed_10m)} km/h.`,
   };
 }
@@ -107,7 +128,7 @@ async function weather(city, fetchFn) {
  * Try the built-in skills. Returns a result object, or null when no skill matched
  * (the caller can then ask Claude).
  */
-export async function runCommand(input, { now = new Date(), fetchFn = fetch, defaultCity = '' } = {}) {
+export async function runCommand(input, { now = new Date(), fetchFn = fetch, defaultCity = '', locate = locateDevice } = {}) {
   const t = clean(input);
   if (!t) {
     // Just the wake word ("Hey Jarvis") counts as a greeting.
@@ -171,10 +192,16 @@ export async function runCommand(input, { now = new Date(), fetchFn = fetch, def
 
   m = t.match(/^(?:what(?:'s| is) the )?weather(?: like)?(?: (?:in|for|at) (.+?))?(?: today| now)?$/);
   if (m) {
-    const city = m[1] ?? defaultCity;
-    if (!city) return { text: 'Which city? Try "weather in Cape Town", or set a home city in settings.' };
+    let target = m[1] ?? defaultCity;
+    if (!target) {
+      try {
+        target = await locate();
+      } catch {
+        return { text: 'Which city? Try "weather in Cape Town", or set a home city in settings.' };
+      }
+    }
     try {
-      return await weather(city, fetchFn);
+      return await weather(target, fetchFn);
     } catch {
       return { text: "I couldn't reach the weather service right now." };
     }
