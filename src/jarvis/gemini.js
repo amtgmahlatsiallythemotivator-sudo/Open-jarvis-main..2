@@ -2,6 +2,21 @@
 // Requests go straight from the browser to Google's Gemini API with the user's own key.
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+// Lighter model tried when the main one stays overloaded.
+export const BACKUP_GEMINI_MODEL = 'gemini-flash-lite-latest';
+
+// Errors worth retrying: network drops and "server busy" responses.
+const RETRYABLE = new Set([0, 500, 502, 503, 504]);
+const RETRY_DELAYS_MS = [1000, 2500];
+
+const wait = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(t);
+      reject(new DOMException('Aborted', 'AbortError'));
+    });
+  });
 
 export class GeminiError extends Error {
   constructor(message, status) {
@@ -31,8 +46,37 @@ export function chunkText(chunk) {
 /**
  * Ask Gemini for a reply, streaming text into `onText`.
  * `history` is a list of { role: 'user' | 'assistant', content: string }.
+ *
+ * Busy or dropped requests are retried, and if the default model stays busy the lighter
+ * backup model is tried, so short outages on Google's side don't reach the user.
  */
-export async function askGemini({ apiKey, model = DEFAULT_GEMINI_MODEL, system, history, onText, signal, fetchFn = fetch }) {
+export async function askGemini({ model, sleep = wait, ...opts }) {
+  const main = model || DEFAULT_GEMINI_MODEL;
+  const models = main === DEFAULT_GEMINI_MODEL ? [main, BACKUP_GEMINI_MODEL] : [main];
+  let lastError;
+  for (const m of models) {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        return await askGeminiOnce({ ...opts, model: m });
+      } catch (error) {
+        if (opts.signal?.aborted || !(error instanceof GeminiError)) throw error;
+        const isBackup = m !== main;
+        // If the backup model itself is unavailable, report the main model's problem instead.
+        if (isBackup && lastError && (error.status === 404 || error.status === 400)) throw lastError;
+        if (error.status === 429 && !isBackup && models.length > 1) {
+          lastError = error; // free quota is per model: move on to the backup model
+          break;
+        }
+        if (!RETRYABLE.has(error.status)) throw error;
+        lastError = error;
+        if (attempt < RETRY_DELAYS_MS.length) await sleep(RETRY_DELAYS_MS[attempt], opts.signal);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function askGeminiOnce({ apiKey, model, system, history, onText, signal, fetchFn = fetch }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     model || DEFAULT_GEMINI_MODEL,
   )}:streamGenerateContent?alt=sse`;
@@ -87,7 +131,16 @@ export async function askGemini({ apiKey, model = DEFAULT_GEMINI_MODEL, system, 
   const decoder = new TextDecoder();
   let buffer = '';
   for (;;) {
-    const { value, done } = await reader.read();
+    let chunkResult;
+    try {
+      chunkResult = await reader.read();
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      // Connection dropped mid-answer: keep what arrived, or report it as a network error.
+      if (text) break;
+      throw new GeminiError('network', 0);
+    }
+    const { value, done } = chunkResult;
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     let nl;
@@ -106,7 +159,10 @@ export async function askGemini({ apiKey, model = DEFAULT_GEMINI_MODEL, system, 
 
 export function describeGeminiError(error) {
   const s = error?.status;
-  if (s === 0) return "I can't reach Gemini. Check your internet connection.";
+  if (s === 0) return "I couldn't get through to Gemini, even after retrying. It may be busy, or your connection dropped. Try again in a moment.";
+  if (s === 503 || s === 500 || s === 502 || s === 504) {
+    return "Gemini's servers are overloaded right now, even after retrying. That's on Google's side. Try again in a minute.";
+  }
   if (s === 400 && /api key/i.test(error.message)) return 'Your Gemini API key was rejected. Check it in settings.';
   if (s === 401 || s === 403) return 'Your Gemini API key was rejected. Check it in settings.';
   if (s === 404) return 'That Gemini model was not found. Check the model name in settings.';

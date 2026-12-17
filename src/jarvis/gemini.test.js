@@ -58,3 +58,71 @@ describe('gemini', () => {
     expect(describeGeminiError(new GeminiError('quota', 429))).toMatch(/free usage limit/);
   });
 });
+
+describe('gemini retries', () => {
+  const okStream = (t) => {
+    const bytes = new TextEncoder().encode(`data: ${JSON.stringify(textChunk(t))}\n\n`);
+    let sent = false;
+    return { ok: true, status: 200, body: { getReader: () => ({ read: async () => (sent ? { done: true } : ((sent = true), { value: bytes, done: false })) }) } };
+  };
+  const httpErr = (status) => ({ ok: false, status, json: async () => ({ error: { message: 'busy' } }) });
+  const base = { apiKey: 'k', system: '', history: [{ role: 'user', content: 'hi' }], sleep: async () => {} };
+
+  test('retries a 503 and then succeeds', async () => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      calls.push(url);
+      return calls.length < 3 ? httpErr(503) : okStream('ok');
+    };
+    expect(await askGemini({ ...base, fetchFn })).toBe('ok');
+    expect(calls).toHaveLength(3);
+    expect(calls.every((u) => u.includes('/gemini-flash-latest:'))).toBe(true);
+  });
+
+  test('retries network failures', async () => {
+    let n = 0;
+    const fetchFn = async () => {
+      n += 1;
+      if (n === 1) throw new TypeError('Failed to fetch');
+      return okStream('back');
+    };
+    expect(await askGemini({ ...base, fetchFn })).toBe('back');
+  });
+
+  test('falls back to the lite model when the main one stays busy', async () => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      calls.push(url);
+      return url.includes('flash-lite') ? okStream('from lite') : httpErr(503);
+    };
+    expect(await askGemini({ ...base, fetchFn })).toBe('from lite');
+    expect(calls.filter((u) => u.includes('/gemini-flash-latest:'))).toHaveLength(3);
+  });
+
+  test('moves to the lite model straight away on a free-quota 429', async () => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      calls.push(url);
+      return url.includes('flash-lite') ? okStream('lite') : httpErr(429);
+    };
+    expect(await askGemini({ ...base, fetchFn })).toBe('lite');
+    expect(calls).toHaveLength(2);
+  });
+
+  test('reports the overload, not a 404, if the backup model is missing', async () => {
+    const fetchFn = async (url) => (url.includes('flash-lite') ? httpErr(404) : httpErr(503));
+    const err = await askGemini({ ...base, fetchFn }).catch((e) => e);
+    expect(err.status).toBe(503);
+    expect(describeGeminiError(err)).toMatch(/overloaded/);
+  });
+
+  test('does not retry a bad key, and a custom model has no backup', async () => {
+    let n = 0;
+    const fetchFn = async () => {
+      n += 1;
+      return httpErr(403);
+    };
+    await askGemini({ ...base, model: 'my-model', fetchFn }).catch(() => {});
+    expect(n).toBe(1);
+  });
+});
