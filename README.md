@@ -31,6 +31,14 @@ with your key filled in.
 Voice input uses the Web Speech API: it works in Chrome / Edge on desktop and Chrome on Android.
 On other browsers you can still type, and replies are still spoken.
 
+## Use it without installing anything
+
+Open-Jarvis is published with GitHub Pages at
+**https://amtgmahlatsiallythemotivator-sudo.github.io/Open-jarvis-main..2/**
+
+On Android, open that link in Chrome, then tap **⋮ → Add to Home screen**. Jarvis gets its own
+icon and opens full screen like an app. Every push to `main` redeploys it automatically.
+
 ## Run it in Termux (Android)
 
 ```bash
