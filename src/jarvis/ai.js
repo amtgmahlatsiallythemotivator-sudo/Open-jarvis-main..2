@@ -7,7 +7,7 @@ const loadSdk = async () => {
 
 export const MODEL = 'claude-opus-5-5';
 
-const SYSTEM_PROMPT =
+export const SYSTEM_PROMPT =
   'You are Jarvis, a friendly, witty personal assistant inspired by classic sci-fi AI butlers. ' +
   'Your replies are usually read aloud, so keep them short and conversational: one to three ' +
   'sentences unless the user asks for detail. Avoid markdown, tables and code blocks unless the ' +

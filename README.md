@@ -21,12 +21,15 @@ Built-in skills (no account or key needed):
 | "Remember to call mom", "read my notes", "clear my notes" | Notes saved in your browser |
 | "Tell me a joke", "help", "clear chat", "stop" | Extras |
 
-**AI mode (optional):** open ⚙ Settings and paste a Claude API key (from
-[console.anthropic.com](https://console.anthropic.com)). Anything the built-in skills don't
-cover is then answered by Claude (`claude-opus-5-5`), streamed live and read aloud. The key is
-stored only in your browser's localStorage and is sent only to `api.anthropic.com`.
-Because the key lives in the browser, only use this on your own device — don't host it publicly
-with your key filled in.
+**AI mode (optional):** open ⚙ Settings, choose an **AI brain** and paste its key. Anything the
+built-in skills don't cover is then answered by the AI, streamed live and read aloud.
+
+- **Google Gemini (free tier):** get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
+  (sign in with Google → *Create API key*). Uses `gemini-flash-latest` by default; free usage has daily limits.
+- **Anthropic Claude (paid):** get a key at [console.anthropic.com](https://console.anthropic.com); uses `claude-opus-5-5`.
+
+Keys are stored only in your browser's localStorage and sent only to the provider you picked.
+Never put a key in the code or the repository.
 
 Voice input uses the Web Speech API: it works in Chrome / Edge on desktop and Chrome on Android.
 On other browsers you can still type, and replies are still spoken.
@@ -68,6 +71,7 @@ Code layout:
 - `src/jarvis/commands.js` – built-in skills (add your own here)
 - `src/jarvis/math.js` – arithmetic evaluator
 - `src/jarvis/ai.js` – Claude integration
+- `src/jarvis/gemini.js` – Gemini integration (free tier)
 - `src/jarvis/speech.js` – speech recognition and text-to-speech hooks
 
 ### Adding a skill

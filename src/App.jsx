@@ -1,16 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import './App.css';
 import { runCommand } from './jarvis/commands';
-import { askClaude, describeError } from './jarvis/ai';
+import { askClaude, describeError, SYSTEM_PROMPT } from './jarvis/ai';
+import { askGemini, describeGeminiError, DEFAULT_GEMINI_MODEL } from './jarvis/gemini';
 import { useSpeechRecognition, useSpeechSynthesis } from './jarvis/speech';
 
 const SETTINGS_KEY = 'jarvis.settings';
-const DEFAULT_SETTINGS = { apiKey: '', city: '', voice: '', speak: true };
+const DEFAULT_SETTINGS = {
+  provider: 'gemini',
+  geminiKey: '',
+  geminiModel: DEFAULT_GEMINI_MODEL,
+  apiKey: '', // Claude
+  city: '',
+  voice: '',
+  speak: true,
+};
+const PROVIDER_NAMES = { gemini: 'Gemini', claude: 'Claude' };
+const activeKey = (s) => (s.provider === 'claude' ? s.apiKey : s.geminiKey);
 const SUGGESTIONS = ['What time is it?', 'Weather in Johannesburg', 'What is 23 times 19', 'Tell me a joke', 'Help'];
 
 function loadSettings() {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY)) };
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)) ?? {};
+    // Older versions only had a Claude key: keep using Claude for them.
+    if (!saved.provider && saved.apiKey) saved.provider = 'claude';
+    return { ...DEFAULT_SETTINGS, ...saved };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -60,13 +74,42 @@ function Settings({ settings, voices, onChange, onClose }) {
       >
         <h2>Settings</h2>
         <label>
-          Claude API key
-          <input type="password" value={draft.apiKey} onChange={set('apiKey')} placeholder="sk-ant-..." autoComplete="off" />
+          AI brain
+          <select value={draft.provider} onChange={set('provider')}>
+            <option value="gemini">Google Gemini (free tier)</option>
+            <option value="claude">Anthropic Claude (paid)</option>
+          </select>
           <small>
-            Optional. Lets Jarvis answer anything beyond the built-in skills. Stored only in this browser and sent only
-            to api.anthropic.com. Get one at console.anthropic.com.
+            Optional. An AI key lets Jarvis answer anything beyond the built-in skills. Keys are stored only in this
+            browser and sent only to the AI provider you pick.
           </small>
         </label>
+        {draft.provider === 'gemini' ? (
+          <>
+            <label>
+              Gemini API key
+              <input type="password" value={draft.geminiKey} onChange={set('geminiKey')} placeholder="AIza..." autoComplete="off" />
+              <small>
+                Free: sign in at{' '}
+                <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">
+                  aistudio.google.com/apikey
+                </a>{' '}
+                and tap "Create API key".
+              </small>
+            </label>
+            <label>
+              Gemini model
+              <input value={draft.geminiModel} onChange={set('geminiModel')} placeholder={DEFAULT_GEMINI_MODEL} />
+              <small>Leave as {DEFAULT_GEMINI_MODEL} unless you know you want a different one.</small>
+            </label>
+          </>
+        ) : (
+          <label>
+            Claude API key
+            <input type="password" value={draft.apiKey} onChange={set('apiKey')} placeholder="sk-ant-..." autoComplete="off" />
+            <small>Paid per use. Get one at console.anthropic.com.</small>
+          </label>
+        )}
         <label>
           Home city (for weather)
           <input value={draft.city} onChange={set('city')} placeholder="e.g. Pretoria" />
@@ -157,16 +200,17 @@ export default function App() {
         return;
       }
 
-      if (!settings.apiKey) {
+      if (!activeKey(settings)) {
         const reply =
-          "I don't have a built-in skill for that yet. Add a Claude API key in settings and I can answer anything. Say \"help\" for what I can do now.";
+          "I don't have a built-in skill for that yet. Add a free Gemini API key in settings and I can answer anything. Say \"help\" for what I can do now.";
         setMessages((m) => [...m, msg('assistant', reply)]);
         say(reply);
         return;
       }
 
       // Conversation so far (text only), starting from the first user message.
-      const all = [...messagesRef.current, userMsg].filter((m) => !m.pending);
+      // messagesRef may already contain userMsg (state can update while awaiting), so add it only once.
+      const all = [...messagesRef.current.filter((m) => m.id !== userMsg.id), userMsg].filter((m) => !m.pending);
       const firstUser = all.findIndex((m) => m.role === 'user');
       const history = all.slice(Math.max(firstUser, all.length - 30)).map((m) => ({ role: m.role, content: m.text }));
       while (history.length && history[0].role !== 'user') history.shift();
@@ -179,19 +223,24 @@ export default function App() {
       const update = (t, extra = {}) =>
         setMessages((m) => m.map((x) => (x.id === reply.id ? { ...x, text: t, ...extra } : x)));
       try {
-        const answer = await askClaude({
-          apiKey: settings.apiKey,
-          history,
-          signal: controller.signal,
-          onText: (t) => update(t),
-        });
+        const answer =
+          settings.provider === 'claude'
+            ? await askClaude({ apiKey: settings.apiKey, history, signal: controller.signal, onText: (t) => update(t) })
+            : await askGemini({
+                apiKey: settings.geminiKey,
+                model: settings.geminiModel,
+                system: SYSTEM_PROMPT,
+                history,
+                signal: controller.signal,
+                onText: (t) => update(t),
+              });
         update(answer, { pending: false });
         say(answer);
       } catch (error) {
         if (controller.signal.aborted) {
           update('(stopped)', { pending: false });
         } else {
-          const errText = describeError(error);
+          const errText = settings.provider === 'claude' ? describeError(error) : describeGeminiError(error);
           update(errText, { pending: false, error: true });
           say(errText);
         }
@@ -225,7 +274,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           J.A.R.V.I.S.
-          <small>{settings.apiKey ? 'AI core: Claude' : 'AI core: offline skills'}</small>
+          <small>{activeKey(settings) ? `AI core: ${PROVIDER_NAMES[settings.provider]}` : 'AI core: offline skills'}</small>
         </div>
         <Clock />
         <button type="button" className="icon-btn" onClick={() => setShowSettings(true)} aria-label="Settings">

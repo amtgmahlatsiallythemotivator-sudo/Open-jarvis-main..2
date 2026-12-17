@@ -49,7 +49,7 @@ export const HELP_TEXT =
   'I can tell the time and date, do maths ("what is 12 times 7"), check the weather ' +
   '("weather in Johannesburg"), open sites ("open YouTube"), search Google or YouTube, ' +
   'set timers ("timer 5 minutes"), keep notes ("remember to call mom", "read my notes"), ' +
-  'tell jokes, and clear the chat. With a Claude API key in settings, I can answer anything else.';
+  'tell jokes, and clear the chat. With a free Gemini API key (or a Claude key) in settings, I can answer anything else.';
 
 function clean(text) {
   return text
