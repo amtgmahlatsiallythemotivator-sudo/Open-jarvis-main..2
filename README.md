@@ -1,70 +1,72 @@
-# GitHub Codespaces ♥️ React
+# Open-Jarvis
 
-Welcome to your shiny new Codespace running React! We've got everything fired up and running for you to explore React.
+A voice + chat personal assistant that runs in your browser, with a sci-fi "arc reactor" interface.
+Talk to it or type, and it answers out loud.
 
-You've got a blank canvas to work on from a git perspective as well. There's a single initial commit with the what you're seeing right now - where you go from here is up to you!
+![Open-Jarvis on a phone](docs/screenshot-mobile.png)
 
-Everything you do here is contained within this one codespace. There is no repository on GitHub yet. If and when you’re ready you can click "Publish Branch" and we’ll create your repository and push up your project. If you were just exploring then and have no further need for this code then you can simply delete your codespace and it's gone forever.
+## What it can do
 
-This project was bootstrapped for you with [Vite](https://vitejs.dev/).
+Built-in skills (no account or key needed):
 
-## Available Scripts
+| Say or type | What happens |
+|---|---|
+| "Hey Jarvis", "hello" | Greeting |
+| "What time is it?", "What's the date?" | Time and date |
+| "What is 23 times 19", "calculate (4+6)^2" | Maths (safe evaluator, no `eval`) |
+| "Weather in Johannesburg" | Live weather from [Open-Meteo](https://open-meteo.com) (free, no key) |
+| "Open YouTube", "open github.com" | Opens the site |
+| "Search for React hooks", "play Black Coffee" | Google / YouTube search |
+| "Set a timer for 5 minutes" | Timer with a spoken alert |
+| "Remember to call mom", "read my notes", "clear my notes" | Notes saved in your browser |
+| "Tell me a joke", "help", "clear chat", "stop" | Extras |
 
-In the project directory, you can run:
+**AI mode (optional):** open ⚙ Settings and paste a Claude API key (from
+[console.anthropic.com](https://console.anthropic.com)). Anything the built-in skills don't
+cover is then answered by Claude (`claude-opus-5-5`), streamed live and read aloud. The key is
+stored only in your browser's localStorage and is sent only to `api.anthropic.com`.
+Because the key lives in the browser, only use this on your own device — don't host it publicly
+with your key filled in.
 
-### `npm start`
+Voice input uses the Web Speech API: it works in Chrome / Edge on desktop and Chrome on Android.
+On other browsers you can still type, and replies are still spoken.
 
-We've already run this for you in the `Codespaces: server` terminal window below. If you need to stop the server for any reason you can just run `npm start` again to bring it back online.
+## Run it in Termux (Android)
 
-Runs the app in the development mode.\
-Open [http://localhost:3000/](http://localhost:3000/) in the built-in Simple Browser (`Cmd/Ctrl + Shift + P > Simple Browser: Show`) to view your running application.
+```bash
+pkg update && pkg install -y nodejs git
+git clone https://github.com/amtgmahlatsiallythemotivator-sudo/open-jarvis-main..2 open-jarvis
+cd open-jarvis
+npm install
+npm start
+```
 
-The page will reload automatically when you make changes.\
-You may also see any lint errors in the console.
+Then open **http://localhost:3000** in Chrome on the same phone. Allow microphone access when asked
+(Chrome only allows the mic on `localhost` or HTTPS, so use `localhost`, not your phone's IP).
 
-### `npm test`
+To build a static version: `npm run build` (output in `dist/`), then `npm run preview`.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Develop
 
-### `npm run build`
+```bash
+npm start        # dev server on port 3000
+npm test         # unit tests (vitest)
+npm run build    # production build
+```
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+Code layout:
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+- `src/App.jsx` – interface, conversation flow, settings
+- `src/jarvis/commands.js` – built-in skills (add your own here)
+- `src/jarvis/math.js` – arithmetic evaluator
+- `src/jarvis/ai.js` – Claude integration
+- `src/jarvis/speech.js` – speech recognition and text-to-speech hooks
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+### Adding a skill
 
-## Learn More
+In `runCommand` (`src/jarvis/commands.js`), match the text and return
+`{ text }` — optionally with `url` (opens a link) or `timerSeconds`. Return `null` to let the AI answer.
 
-You can learn more in the [Vite documentation](https://vitejs.dev/guide/).
+## License
 
-To learn Vitest, a Vite-native testing framework, go to [Vitest documentation](https://vitest.dev/guide/)
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://sambitsahoo.com/blog/vite-code-splitting-that-works.html](https://sambitsahoo.com/blog/vite-code-splitting-that-works.html)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://github.com/btd/rollup-plugin-visualizer#rollup-plugin-visualizer](https://github.com/btd/rollup-plugin-visualizer#rollup-plugin-visualizer)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://dev.to/hamdankhan364/simplifying-progressive-web-app-pwa-development-with-vite-a-beginners-guide-38cf](https://dev.to/hamdankhan364/simplifying-progressive-web-app-pwa-development-with-vite-a-beginners-guide-38cf)
-
-### Advanced Configuration
-
-This section has moved here: [https://vitejs.dev/guide/build.html#advanced-base-options](https://vitejs.dev/guide/build.html#advanced-base-options)
-
-### Deployment
-
-This section has moved here: [https://vitejs.dev/guide/build.html](https://vitejs.dev/guide/build.html)
-
-### Troubleshooting
-
-This section has moved here: [https://vitejs.dev/guide/troubleshooting.html](https://vitejs.dev/guide/troubleshooting.html)
+MIT — see [LICENSE](LICENSE).
