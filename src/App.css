@@ -132,3 +132,5 @@
   * { animation: none !important; }
 }
 .log { scroll-behavior: smooth; }
+.settings a { color: var(--cyan-soft); }
+.settings { max-height: calc(100dvh - 32px); overflow-y: auto; }
